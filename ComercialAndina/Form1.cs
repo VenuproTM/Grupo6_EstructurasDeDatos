@@ -1,193 +1,312 @@
 ﻿using System;
-using System.Collections.Generic;
-using System.ComponentModel;
-using System.Data;
-using System.Drawing;
 using System.Linq;
 using System.Text;
-using System.Threading.Tasks;
 using System.Windows.Forms;
+using ComercialAndina.ComercialAndina.Forms;
+using ComercialAndina.ComercialAndina.Maestros;
 using ComercialAndina.ComercialAndina.Servicios;
-using System.IO;
+using ComercialAndina.ComercialAndina.Validaciones;
+using System.Globalization;
 
 namespace ComercialAndina
 {
-
     public partial class Form1 : Form
     {
         private readonly GestorComercial gestor = new GestorComercial();
+        private bool generandoCodigo = false;
 
         public Form1()
         {
             InitializeComponent();
-            // El código de venta lo genera automáticamente el gestor.
+
             txtCodigoVenta.ReadOnly = true;
-            txtCodigoVenta.Clear();
+
+            CargarDesplegables();
+            AgregarPestanasNuevas();
+
+            tabPrincipal.SelectedIndexChanged +=
+                tabPrincipal_SelectedIndexChanged;
+
+            txtCodigoVenta_TextChanged(null, EventArgs.Empty);
         }
-        private void btnRegistrarVenta_Click(object sender, EventArgs e)
+
+        // ---------- DESPLEGABLES ----------
+
+        private void CargarDesplegables()
         {
-            try
-            {
-                // RegistrarVenta genera automáticamente el código de la venta.
-                var venta = gestor.RegistrarVenta(
-                    txtClienteVenta.Text,
-                    txtProductos.Text,
-                    (int)nudCantidad.Value,
-                    nudPrecio.Value,
-                    dtpFechaVenta.Value
-                );
+            DocumentoUI.LlenarTipos(cmbTipoDocVenta);
+            DocumentoUI.LlenarTipos(cmbTipoDocSolicitud);
 
-                // Mostrar el código automático generado.
-                txtCodigoVenta.Text = venta.CodigoOperacion;
+            DocumentoUI.SoloDigitos(txtNumDocVenta);
+            DocumentoUI.SoloDigitos(txtNumDocSolicitud);
 
-                // Actualizar la lista visual de ventas.
-                ActualizarListaVentas();
+            cmbTipoSolicitud.Items.Clear();
 
-                MessageBox.Show(
-                    "Venta registrada correctamente.\n" +
-                    "Código: " + venta.CodigoOperacion + "\n" +
-                    "Total: S/ " + venta.Total.ToString("F2"),
-                    "Registro exitoso",
-                    MessageBoxButtons.OK,
-                    MessageBoxIcon.Information
-                );
+            foreach (string tipo in Catalogos.TiposSolicitud)
+                cmbTipoSolicitud.Items.Add(tipo);
 
-                // Limpiar los campos para registrar otra venta.
-                txtCodigoVenta.Clear();
-                txtClienteVenta.Clear();
-                txtProductos.Clear();
-                nudCantidad.Value = nudCantidad.Minimum;
-                nudPrecio.Value = nudPrecio.Minimum;
+            cmbCargoSupervisor.Items.Clear();
 
-                // Dejar el foco en el campo del cliente.
-                txtClienteVenta.Focus();
-            }
-            catch (Exception ex)
-            {
-                MessageBox.Show(
-                    ex.Message,
-                    "No se pudo registrar",
-                    MessageBoxButtons.OK,
-                    MessageBoxIcon.Warning
-                );
-            }
+            foreach (Cargo cargo in Catalogos.Cargos)
+                cmbCargoSupervisor.Items.Add(cargo);
         }
 
-        // Actualiza la lista visual con todas las ventas registradas.
-        private void ActualizarListaVentas()
+        // ---------- PESTAÑAS NUEVAS ----------
+
+        private void AgregarPestanasNuevas()
+        {
+            AgregarPestana("Gastos", new GastosControl(gestor));
+            AgregarPestana("Informes", new InformesControl(gestor));
+            AgregarPestana("Dashboard", new DashboardControl(gestor));
+            AgregarPestana("Datos Maestros", new MaestrosControl(gestor));
+        }
+
+        private void AgregarPestana(string titulo, Control control)
+        {
+            control.Dock = DockStyle.Fill;
+
+            TabPage pagina = new TabPage(titulo);
+            pagina.UseVisualStyleBackColor = true;
+            pagina.Controls.Add(control);
+
+            tabPrincipal.TabPages.Add(pagina);
+        }
+
+        private void tabPrincipal_SelectedIndexChanged(
+            object sender, EventArgs e)
+        {
+            if (tabPrincipal.SelectedTab == null)
+                return;
+
+            IActualizable actualizable =
+                tabPrincipal.SelectedTab.Controls
+                    .OfType<IActualizable>()
+                    .FirstOrDefault();
+
+            if (actualizable != null)
+                actualizable.Actualizar();
+        }
+
+        // ---------- EVENTOS AUXILIARES ----------
+
+        private void Form1_Load(object sender, EventArgs e) { }
+
+        private void tabPage2_Click(object sender, EventArgs e) { }
+
+        private void textBox1_TextChanged(object sender, EventArgs e) { }
+
+        private void nudPrecio_ValueChanged(object sender, EventArgs e) { }
+
+        // ---------- TIPO DE DOCUMENTO ----------
+
+        private void cmbTipoDocVenta_SelectedIndexChanged(
+            object sender, EventArgs e)
+        {
+            DocumentoUI.AplicarTipo(
+                cmbTipoDocVenta,
+                txtNumDocVenta,
+                lblNumDocVenta);
+        }
+
+        private void cmbTipoDocSolicitud_SelectedIndexChanged(
+            object sender, EventArgs e)
+        {
+            DocumentoUI.AplicarTipo(
+                cmbTipoDocSolicitud,
+                txtNumDocSolicitud,
+                lblNumDocSolicitud);
+        }
+
+        // ---------- ACTUALIZAR LISTAS ----------
+
+        private void RefrescarListaVentas()
         {
             lstVentas.Items.Clear();
 
             foreach (var venta in gestor.Ventas.ObtenerTodas())
-            {
                 lstVentas.Items.Add(venta.ToString());
+        }
+
+        private void RefrescarListaSolicitudes()
+        {
+            lstSolicitudes.Items.Clear();
+
+            foreach (var solicitud in gestor.Solicitudes.ObtenerPendientes())
+            {
+                lstSolicitudes.Items.Add(
+                    solicitud.CodigoOperacion +
+                    " | Cliente: " + solicitud.IdentificadorCliente +
+                    " | Tipo: " + solicitud.Tipo +
+                    " | Detalle: " + solicitud.Detalle);
             }
         }
 
-
-        private void nudPrecio_ValueChanged(object sender, EventArgs e)
+        private void RefrescarListaAnulaciones()
         {
+            lstReversas.Items.Clear();
 
+            var historial = gestor.Reversas.ObtenerHistorial();
+
+            lstReversas.Items.Add(
+                "Total de anulaciones: " + historial.Count);
+
+            foreach (var reversa in historial)
+            {
+                lstReversas.Items.Add(reversa.ToString());
+            }
         }
 
+        private void Aviso(
+            string mensaje,
+            string titulo,
+            MessageBoxIcon icono)
+        {
+            MessageBox.Show(
+                mensaje,
+                titulo,
+                MessageBoxButtons.OK,
+                icono);
+        }
+
+        // ---------- REGISTRAR VENTAS ----------
+
+        private void btnRegistrarVenta_Click(object sender, EventArgs e)
+        {
+            try
+            {
+                var venta = gestor.RegistrarVenta(
+                    txtCodigoVenta.Text,
+                    cmbTipoDocVenta.SelectedItem as TipoDocumento,
+                    txtNumDocVenta.Text,
+                    txtNombreClienteVenta.Text,
+                    txtProductos.Text,
+                    (int)nudCantidad.Value,
+                    nudPrecio.Value,
+                    dtpFechaVenta.Value);
+
+                RefrescarListaVentas();
+
+                Aviso(
+                    "Venta registrada correctamente.\nTotal: S/ " +
+                    venta.Total.ToString("N2"),
+                    "Registro exitoso",
+                    MessageBoxIcon.Information);
+
+                GenerarCodigoVenta();
+                txtNumDocVenta.Clear();
+                txtNombreClienteVenta.Clear();
+                txtProductos.Clear();
+
+                nudCantidad.Value = 1;
+                nudPrecio.Value = 0;
+            }
+            catch (Exception ex)
+            {
+                Aviso(
+                    ex.Message,
+                    "No se pudo registrar",
+                    MessageBoxIcon.Warning);
+            }
+        }
+
+        // ---------- CONSULTAR VENTAS ----------
 
         private void btnConsultarVenta_Click(object sender, EventArgs e)
         {
-            string codigo = txtCodigoConsulta.Text.Trim();
-
-            if (string.IsNullOrWhiteSpace(codigo))
+            try
             {
-                MessageBox.Show(
-                    "Ingresa el código de la operación.",
-                    "Campo requerido",
-                    MessageBoxButtons.OK,
+                string codigo = Validador.Codigo(
+                    txtCodigoConsulta.Text,
+                    "código de operación");
+
+                var venta = gestor.IndicePorCodigo.Buscar(codigo);
+
+                lstResultadoConsulta.Items.Clear();
+
+                if (venta == null)
+                {
+                    lstResultadoConsulta.Items.Add(
+                        "No se encontró la operación: " + codigo);
+                    return;
+                }
+
+                lstResultadoConsulta.Items.Add(
+                    "===== REGISTRO ENCONTRADO =====");
+
+                lstResultadoConsulta.Items.Add(
+                    "Código: " + venta.CodigoOperacion);
+
+                lstResultadoConsulta.Items.Add(
+                    "Cliente: " + venta.Cliente.Nombre);
+
+                lstResultadoConsulta.Items.Add(
+                    "Documento: " + venta.Cliente.Tipo.Nombre +
+                    " " + venta.Cliente.NumeroDocumento);
+
+                lstResultadoConsulta.Items.Add(
+                    "Productos: " + venta.Productos);
+
+                lstResultadoConsulta.Items.Add(
+                    "Cantidad: " + venta.Cantidad);
+
+                lstResultadoConsulta.Items.Add(
+                    "Precio unitario: S/ " +
+                    venta.PrecioUnitario.ToString("N2"));
+
+                lstResultadoConsulta.Items.Add(
+                    "Total: S/ " + venta.Total.ToString("N2"));
+
+                lstResultadoConsulta.Items.Add(
+                    "Fecha: " + venta.Fecha.ToShortDateString());
+
+                lstResultadoConsulta.Items.Add(
+                    "Estado: " + venta.Estado);
+            }
+            catch (Exception ex)
+            {
+                Aviso(
+                    ex.Message,
+                    "Dato no válido",
                     MessageBoxIcon.Warning);
-                return;
-            }
-
-            // Búsqueda secuencial en la lista enlazada.
-            var venta = gestor.Ventas.Buscar(codigo);
-
-            if (venta != null)
-            {
-                lblResultadoConsulta.Text =
-                    "Código: " + venta.CodigoOperacion +
-                    "\nCliente: " + venta.IdentificadorCliente +
-                    "\nProducto(s): " + venta.Productos +
-                    "\nCantidad: " + venta.Cantidad +
-                    "\nPrecio unitario: S/ " +
-                    venta.PrecioUnitario.ToString("F2") +
-                    "\nTotal: S/ " + venta.Total.ToString("F2") +
-                    "\nFecha: " + venta.Fecha.ToShortDateString() +
-                    "\nEstado: " + venta.Estado;
-            }
-            else
-            {
-                lblResultadoConsulta.Text =
-                    "No se encontró la operación " + codigo;
             }
         }
 
+        // ---------- REGISTRAR SOLICITUDES ----------
 
         private void btnRegistrarSolicitud_Click(object sender, EventArgs e)
         {
             try
             {
-                if (string.IsNullOrWhiteSpace(txtCodigoSolicitud.Text) ||
-                    string.IsNullOrWhiteSpace(txtClienteSolicitud.Text) ||
-                    string.IsNullOrWhiteSpace(txtDetalleSolicitud.Text) ||
-                    cmbTipoSolicitud.SelectedIndex == -1)
-                {
-                    MessageBox.Show(
-                        "Completa todos los campos de la solicitud.",
-                        "Campos requeridos",
-                        MessageBoxButtons.OK,
-                        MessageBoxIcon.Warning
-                    );
-                    return;
-                }
-
                 gestor.RegistrarSolicitud(
-                    txtCodigoSolicitud.Text.Trim(),
-                    txtClienteSolicitud.Text.Trim(),
-                    cmbTipoSolicitud.SelectedItem.ToString(),
-                    txtDetalleSolicitud.Text.Trim()
-                );
+                    txtCodigoSolicitud.Text,
+                    cmbTipoDocSolicitud.SelectedItem as TipoDocumento,
+                    txtNumDocSolicitud.Text,
+                    cmbTipoSolicitud.SelectedItem as string,
+                    txtDetalleSolicitud.Text);
 
-                lstSolicitudes.Items.Clear();
+                RefrescarListaSolicitudes();
 
-                foreach (var solicitud in gestor.Solicitudes.ObtenerPendientes())
-                {
-                    lstSolicitudes.Items.Add(
-                        solicitud.CodigoOperacion + " | Cliente: " +
-                        solicitud.IdentificadorCliente + " | Tipo: " +
-                        solicitud.Tipo + " | Detalle: " +
-                        solicitud.Detalle
-                    );
-                }
-
-                MessageBox.Show(
+                Aviso(
                     "Solicitud registrada correctamente.",
                     "Registro exitoso",
-                    MessageBoxButtons.OK,
-                    MessageBoxIcon.Information
-                );
+                    MessageBoxIcon.Information);
 
                 txtCodigoSolicitud.Clear();
-                txtClienteSolicitud.Clear();
+                txtNumDocSolicitud.Clear();
                 txtDetalleSolicitud.Clear();
+
                 cmbTipoSolicitud.SelectedIndex = -1;
             }
             catch (Exception ex)
             {
-                MessageBox.Show(
+                Aviso(
                     ex.Message,
                     "Error al registrar solicitud",
-                    MessageBoxButtons.OK,
-                    MessageBoxIcon.Warning
-                );
+                    MessageBoxIcon.Warning);
             }
         }
+
+        // ---------- ATENDER SOLICITUDES ----------
 
         private void btnAtenderSolicitud_Click(object sender, EventArgs e)
         {
@@ -197,133 +316,118 @@ namespace ComercialAndina
 
                 if (solicitud == null)
                 {
-                    MessageBox.Show(
+                    Aviso(
                         "No hay solicitudes pendientes para atender.",
                         "Cola vacía",
-                        MessageBoxButtons.OK,
-                        MessageBoxIcon.Information
-                    );
+                        MessageBoxIcon.Information);
                     return;
                 }
 
-                lstSolicitudes.Items.Clear();
+                RefrescarListaSolicitudes();
 
-                foreach (var pendiente in gestor.Solicitudes.ObtenerPendientes())
-                {
-                    lstSolicitudes.Items.Add(
-                        pendiente.CodigoOperacion + " | Cliente: " +
-                        pendiente.IdentificadorCliente + " | Tipo: " +
-                        pendiente.Tipo + " | Detalle: " +
-                        pendiente.Detalle
-                    );
-                }
-
-                MessageBox.Show(
-                    "Solicitud atendida:\n" +
-                    "Código: " + solicitud.CodigoOperacion + "\n" +
-                    "Cliente: " + solicitud.IdentificadorCliente + "\n" +
-                    "Tipo: " + solicitud.Tipo,
+                Aviso(
+                    "Solicitud atendida:\nCódigo: " +
+                    solicitud.CodigoOperacion +
+                    "\nCliente: " + solicitud.IdentificadorCliente +
+                    "\nTipo: " + solicitud.Tipo,
                     "Atención de solicitud",
-                    MessageBoxButtons.OK,
-                    MessageBoxIcon.Information
-                );
+                    MessageBoxIcon.Information);
             }
             catch (Exception ex)
             {
-                MessageBox.Show(
+                Aviso(
                     ex.Message,
                     "Error al atender solicitud",
-                    MessageBoxButtons.OK,
-                    MessageBoxIcon.Warning
-                );
+                    MessageBoxIcon.Warning);
             }
         }
+
+        // ---------- ANULAR VENTAS ----------
 
         private void btnAutorizarReversa_Click(object sender, EventArgs e)
         {
             try
             {
-                if (string.IsNullOrWhiteSpace(txtCodigoReversa.Text) ||
-                    string.IsNullOrWhiteSpace(txtMotivoReversa.Text) ||
-                    string.IsNullOrWhiteSpace(txtSupervisor.Text))
-                {
-                    MessageBox.Show(
-                        "Completa el código, el motivo y el supervisor.",
-                        "Campos requeridos",
-                        MessageBoxButtons.OK,
-                        MessageBoxIcon.Warning
-                    );
-                    return;
-                }
+                gestor.AnularVenta(
+                    txtCodigoReversa.Text,
+                    txtMotivoReversa.Text,
+                    txtSupervisor.Text,
+                    cmbCargoSupervisor.SelectedItem as Cargo);
 
-                gestor.AutorizarReversa(
-                    txtCodigoReversa.Text.Trim(),
-                    txtMotivoReversa.Text.Trim(),
-                    txtSupervisor.Text.Trim()
-                );
-                // Actualizar las ventas para reflejar el estado Reversada.
-                ActualizarListaVentas();
+                RefrescarListaAnulaciones();
+                RefrescarListaVentas();
 
-                lstReversas.Items.Clear();
-
-                foreach (var reversa in gestor.Reversas.ObtenerHistorial())
-                {
-                    lstReversas.Items.Add(
-                        reversa.CodigoOperacion +
-                        " | Motivo: " + reversa.Motivo +
-                        " | Supervisor: " + reversa.Supervisor +
-                        " | Fecha: " + reversa.FechaAutorizacion.ToString()
-                    );
-                }
-
-                MessageBox.Show(
-                    "Reversa autorizada y registrada correctamente.",
+                Aviso(
+                    "Venta anulada y registrada en el historial.",
                     "Operación exitosa",
-                    MessageBoxButtons.OK,
-                    MessageBoxIcon.Information
-                );
+                    MessageBoxIcon.Information);
 
                 txtCodigoReversa.Clear();
                 txtMotivoReversa.Clear();
                 txtSupervisor.Clear();
+
+                cmbCargoSupervisor.SelectedIndex = -1;
             }
             catch (Exception ex)
             {
-                MessageBox.Show(
+                Aviso(
                     ex.Message,
-                    "Error al autorizar reversa",
-                    MessageBoxButtons.OK,
-                    MessageBoxIcon.Warning
-                );
+                    "Error al anular la venta",
+                    MessageBoxIcon.Warning);
             }
         }
 
         private void btnVerHistorialReversas_Click(object sender, EventArgs e)
         {
-            lstReversas.Items.Clear();
-
             var historial = gestor.Reversas.ObtenerHistorial();
 
-            foreach (var reversa in historial)
+            using (HistorialAnulacionesForm ventana =
+                new HistorialAnulacionesForm(historial))
             {
-                string detalle =
-                    "Operación: " + reversa.CodigoOperacion +
-                    " | Motivo: " + reversa.Motivo +
-                    " | Supervisor: " + reversa.Supervisor +
-                    " | Fecha: " + reversa.FechaAutorizacion.ToString();
-
-                lstReversas.Items.Add(detalle);
+                ventana.ShowDialog(this);
             }
-
-            MessageBox.Show(
-                "Elementos agregados a la lista: " + lstReversas.Items.Count,
-                "Verificación del historial",
-                MessageBoxButtons.OK,
-                MessageBoxIcon.Information
-            );
         }
 
+        // ---------- GENERAR CÓDIGO AUTOMÁTICO ----------
 
+        private void txtCodigoVenta_TextChanged(object sender, EventArgs e)
+        {
+            if (!generandoCodigo)
+                GenerarCodigoVenta();
+        }
+        private void GenerarCodigoVenta()
+        {
+            if (generandoCodigo)
+                return;
+
+            generandoCodigo = true;
+
+            try
+            {
+                var ventas = gestor.Ventas.ObtenerTodas();
+                int siguiente = 1;
+
+                foreach (var venta in ventas)
+                {
+                    string codigo = venta.CodigoOperacion;
+
+                    if (codigo.StartsWith(
+                        "V-", StringComparison.OrdinalIgnoreCase) &&
+                        int.TryParse(codigo.Substring(2), out int numero))
+                    {
+                        siguiente = Math.Max(siguiente, numero + 1);
+                    }
+                }
+
+                txtCodigoVenta.Text = "V-" + siguiente.ToString("D3");
+            }
+            finally
+            {
+                generandoCodigo = false;
+            }
+        }
+
+        // ---------- REPORTE COMERCIAL ORIGINAL ----------
 
         private void btnRegistrarReporte_Click(object sender, EventArgs e)
         {
@@ -331,81 +435,94 @@ namespace ComercialAndina
             var solicitudes = gestor.Solicitudes.ObtenerPendientes();
             var reversas = gestor.Reversas.ObtenerHistorial();
 
-            if (ventas.Count == 0)
-            {
-                MessageBox.Show(
-                    "Todavía no hay ventas registradas.",
-                    "Reporte comercial",
-                    MessageBoxButtons.OK,
-                    MessageBoxIcon.Information
-                );
-                return;
-            }
-
             StringBuilder reporte = new StringBuilder();
 
-            reporte.AppendLine("========== REPORTE COMERCIAL ==========");
-            reporte.AppendLine("Fecha: " + DateTime.Now.ToString("dd/MM/yyyy HH:mm:ss"));
-            reporte.AppendLine("Total de ventas: " + ventas.Count);
+            reporte.AppendLine("======================================");
+            reporte.AppendLine("       REPORTE COMERCIAL");
+            reporte.AppendLine("       COMERCIAL ANDINA S.A.C.");
+            reporte.AppendLine("======================================");
+            reporte.AppendLine("Fecha: " + DateTime.Now.ToString("dd/MM/yyyy HH:mm"));
             reporte.AppendLine();
 
-            // Agrupar las ventas por cliente.
-            var ventasPorCliente = ventas
-                .GroupBy(v => v.IdentificadorCliente)
-                .OrderBy(g => g.Key);
+            reporte.AppendLine("1. RESUMEN DE VENTAS");
+            reporte.AppendLine("--------------------------------------");
+            reporte.AppendLine("Total de operaciones: " + ventas.Count);
+            reporte.AppendLine(
+                "Ventas vigentes: " + ventas.Count(v => !v.EstaAnulada));
+            reporte.AppendLine(
+                "Ventas anuladas: " + ventas.Count(v => v.EstaAnulada));
 
-            foreach (var grupo in ventasPorCliente)
+            reporte.AppendLine(
+               "Importe de ventas vigentes: S/ " +
+               ventas.Where(v => !v.EstaAnulada)
+                    .Sum(v => v.Total)
+                    .ToString("N2", new CultureInfo("es-PE")));
+
+            reporte.AppendLine();
+            reporte.AppendLine("2. VENTAS POR CLIENTE");
+            reporte.AppendLine("--------------------------------------");
+
+            foreach (var grupo in ventas.GroupBy(v => v.IdentificadorCliente))
             {
-                reporte.AppendLine("CLIENTE: " + grupo.Key);
-                reporte.AppendLine("--------------------------------------");
+                var ventasVigentes = grupo
+                    .Where(v => !v.EstaAnulada)
+                    .ToList();
 
-                foreach (var venta in grupo)
-                {
-                    reporte.AppendLine("Código: " + venta.CodigoOperacion);
-                    reporte.AppendLine("Producto(s): " + venta.Productos);
-                    reporte.AppendLine("Cantidad: " + venta.Cantidad);
-                    reporte.AppendLine(
-                        "Precio unitario: S/ " +
-                        venta.PrecioUnitario.ToString("F2")
-                    );
-                    reporte.AppendLine(
-                        "Total: S/ " + venta.Total.ToString("F2")
-                    );
-                    reporte.AppendLine(
-                        "Fecha: " + venta.Fecha.ToString("dd/MM/yyyy")
-                    );
-                    reporte.AppendLine("Estado: " + venta.Estado);
-                    reporte.AppendLine();
-                }
-
-                reporte.AppendLine();
+                reporte.AppendLine(
+                    "Cliente: " + grupo.Key +
+                    " | Operaciones vigentes: " + ventasVigentes.Count +
+                    " | Importe: S/ " +
+                    ventasVigentes.Sum(v => v.Total)
+                        .ToString("N2", new CultureInfo("es-PE")));
             }
 
-            reporte.AppendLine("========== RESUMEN ==========");
-            reporte.AppendLine("Solicitudes pendientes: " + solicitudes.Count);
-            reporte.AppendLine("Reversas registradas: " + reversas.Count);
+            reporte.AppendLine();
+            reporte.AppendLine("3. SOLICITUDES PENDIENTES");
+            reporte.AppendLine("--------------------------------------");
+            reporte.AppendLine("Cantidad: " + solicitudes.Count);
 
-            // Mostrar el reporte en una ventana, sin generar archivos.
-            Form ventanaReporte = new Form();
-            ventanaReporte.Text = "Reporte de ventas por cliente";
-            ventanaReporte.Width = 650;
-            ventanaReporte.Height = 600;
-            ventanaReporte.StartPosition = FormStartPosition.CenterParent;
-            ventanaReporte.MinimizeBox = false;
+            foreach (var solicitud in solicitudes)
+                reporte.AppendLine(solicitud.ToString());
 
-            TextBox contenido = new TextBox();
-            contenido.Multiline = true;
-            contenido.ReadOnly = true;
-            contenido.ScrollBars = ScrollBars.Both;
-            contenido.WordWrap = false;
-            contenido.Dock = DockStyle.Fill;
-            contenido.Font = new System.Drawing.Font("Consolas", 10);
-            contenido.Text = reporte.ToString();
+            reporte.AppendLine();
+            reporte.AppendLine("4. HISTORIAL DE ANULACIONES");
+            reporte.AppendLine("--------------------------------------");
+            reporte.AppendLine("Cantidad: " + reversas.Count);
 
-            ventanaReporte.Controls.Add(contenido);
-            ventanaReporte.ShowDialog(this);
+            foreach (var reversa in reversas)
+                reporte.AppendLine(reversa.ToString());
+
+            reporte.AppendLine();
+            reporte.AppendLine("======================================");
+            reporte.AppendLine("          FIN DEL REPORTE");
+            reporte.AppendLine("======================================");
+
+            MostrarReporte(reporte.ToString());
         }
 
+        private void MostrarReporte(string contenido)
+        {
+            Form ventana = new Form();
 
+            ventana.Text = "Reporte Comercial";
+            ventana.StartPosition = FormStartPosition.CenterParent;
+            ventana.Size = new System.Drawing.Size(750, 600);
+            ventana.MinimizeBox = false;
+
+            TextBox texto = new TextBox();
+
+            texto.Multiline = true;
+            texto.ReadOnly = true;
+            texto.ScrollBars = ScrollBars.Both;
+            texto.WordWrap = false;
+            texto.Dock = DockStyle.Fill;
+            texto.Font = new System.Drawing.Font(
+                "Consolas", 10);
+
+            texto.Text = contenido;
+
+            ventana.Controls.Add(texto);
+            ventana.ShowDialog(this);
+        }
     }
 }
